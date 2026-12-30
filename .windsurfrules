@@ -1,0 +1,38 @@
+# GitHub Repo Analyzer — Project Rules
+
+## Architecture
+- Backend: FastAPI + httpx in `main.py` — all GitHub API logic lives here.
+- Frontend: single `static/index.html` with inline CSS/JS. No npm, no build step, no frameworks.
+- Keep it to 4 files max: `main.py`, `static/index.html`, `Dockerfile`, `requirements.txt`.
+
+## Code Style
+- Minimal, readable code — the whole codebase should be walkable in under 3 minutes.
+- Prefer stdlib + FastAPI/httpx only. No extra dependencies.
+- No comments unless they explain non-obvious logic (e.g., rate-limit header parsing).
+
+## GitHub API
+- Base URL: `https://api.github.com`.
+- Send `Accept: application/vnd.github+json` and a `User-Agent` header (required by GitHub).
+- Support optional `GITHUB_TOKEN` env var → `Authorization: Bearer` header. Never log the token.
+- Always check `X-RateLimit-Remaining` and handle 403/429 distinctly from other errors.
+- Use `httpx.AsyncClient` with a ~10s timeout.
+
+## URL Parsing
+- One regex handles `github.com/owner/repo`, optional `https://`, trailing `/`, and `.git`.
+- Return `400` for anything that doesn't parse to owner/repo.
+
+## Error Handling
+- Map GitHub responses to clean HTTP errors: 400 (bad URL), 404 (not found/private), 429 (rate limit, include reset time), 504 (timeout), 502 (other upstream failures).
+- Every error returns JSON `{"detail": "..."}` — frontend displays it verbatim.
+
+## Frontend
+- Vanilla JS `fetch` to `/api/analyze?url=...`.
+- Show loading state, error box, and result cards. No external CDN assets.
+
+## Deployment
+- Container must serve on port 8000 via uvicorn.
+- `Dockerfile` uses `python:3.11-slim`, installs `requirements.txt`, copies all files.
+
+## Verification
+- `python -m uvicorn main:app --reload` locally; test with a known public repo URL.
+- `docker build -t repo-analyzer .` and `docker run -p 8000:8000 repo-analyzer`.

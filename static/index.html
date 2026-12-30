@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GitHub Repo Analyzer</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --card: #ffffff; --text: #1f2328; --muted: #656d76;
+    --border: #d0d7de; --accent: #0969da; --accent-soft: #ddf4ff;
+    --danger-bg: #ffebe9; --danger-border: #ff8182; --danger-text: #a40e26;
+    --bar: #0969da;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #8b949e;
+      --border: #30363d; --accent: #58a6ff; --accent-soft: #121d2f;
+      --danger-bg: #3d1113; --danger-border: #f85149; --danger-text: #ffa198;
+      --bar: #58a6ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #8b949e;
+    --border: #30363d; --accent: #58a6ff; --accent-soft: #121d2f;
+    --danger-bg: #3d1113; --danger-border: #f85149; --danger-text: #ffa198;
+    --bar: #58a6ff;
+  }
+  :root[data-theme="light"] {
+    --bg: #f6f8fa; --card: #ffffff; --text: #1f2328; --muted: #656d76;
+    --border: #d0d7de; --accent: #0969da; --accent-soft: #ddf4ff;
+    --danger-bg: #ffebe9; --danger-border: #ff8182; --danger-text: #a40e26;
+    --bar: #0969da;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  .theme-btn {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85rem;
+  }
+  .theme-btn:hover { border-color: var(--accent); }
+
+  .search-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+  #repo-url {
+    flex: 1; padding: 10px 14px; font-size: 1rem;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card); color: var(--text);
+  }
+  #repo-url:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  #analyze-btn {
+    padding: 10px 20px; font-size: 1rem; font-weight: 600;
+    background: var(--accent); color: #fff; border: none; border-radius: 8px; cursor: pointer;
+  }
+  #analyze-btn:disabled { opacity: 0.6; cursor: wait; }
+  .samples { display: flex; gap: 8px; align-items: center; margin-bottom: 24px; flex-wrap: wrap; }
+  .samples span { color: var(--muted); font-size: 0.85rem; }
+  .pill {
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border);
+    border-radius: 999px; padding: 4px 12px; font-size: 0.8rem; cursor: pointer;
+  }
+  .pill:hover { border-color: var(--accent); }
+
+  #error-banner {
+    display: none; background: var(--danger-bg); color: var(--danger-text);
+    border: 1px solid var(--danger-border); border-radius: 8px;
+    padding: 12px 16px; margin-bottom: 16px;
+  }
+
+  #spinner { display: none; text-align: center; padding: 48px 0; color: var(--muted); }
+  .spinner {
+    width: 36px; height: 36px; margin: 0 auto 12px;
+    border: 3px solid var(--border); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px; margin-bottom: 20px;
+  }
+  .card h2 { margin: 0 0 14px; font-size: 1.1rem; }
+  .repo-name { font-size: 1.3rem; font-weight: 700; }
+  .repo-name a { color: var(--accent); text-decoration: none; }
+  .repo-name a:hover { text-decoration: underline; }
+  .repo-desc { color: var(--muted); margin: 6px 0 14px; }
+  .stats { display: flex; gap: 16px; flex-wrap: wrap; }
+  .stat { text-align: center; }
+  .stat .num { font-size: 1.2rem; font-weight: 700; display: block; }
+  .stat .lbl { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+  .metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .metric { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; text-align: center; }
+  .metric .num { font-size: 1.4rem; font-weight: 700; display: block; }
+  .metric .lbl { font-size: 0.75rem; color: var(--muted); }
+
+  .chart { display: flex; align-items: flex-end; gap: 4px; height: 120px; margin: 12px 0 24px; }
+  .chart .bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
+  .chart .bar { width: 100%; max-width: 28px; background: var(--bar); border-radius: 3px 3px 0 0; min-height: 2px; }
+  .chart .day { font-size: 0.6rem; color: var(--muted); margin-top: 4px; transform: rotate(-45deg); transform-origin: top left; white-space: nowrap; }
+
+  .commit-list { list-style: none; margin: 0; padding: 0; }
+  .commit-list li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); align-items: baseline; }
+  .commit-list li:last-child { border-bottom: none; }
+  .commit-sha { font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--muted); min-width: 52px; }
+  .commit-msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .commit-meta { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+
+  .contributors { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .contributor {
+    display: flex; align-items: center; gap: 10px;
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  }
+  .contributor img { width: 36px; height: 36px; border-radius: 50%; }
+  .contributor .who { flex: 1; min-width: 0; }
+  .contributor .username { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+  .contributor .username:hover { text-decoration: underline; }
+  .contributor .count { font-size: 0.8rem; color: var(--muted); }
+
+  footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; text-align: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>GitHub Repo Analyzer</h1>
+    <button class="theme-btn" id="theme-toggle" title="Toggle theme">◐ Theme</button>
+  </header>
+
+  <form class="search-bar" id="search-form">
+    <input id="repo-url" type="text" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false">
+    <button id="analyze-btn" type="submit">Analyze</button>
+  </form>
+  <div class="samples">
+    <span>Try:</span>
+    <button class="pill" data-url="https://github.com/psf/requests">psf/requests</button>
+    <button class="pill" data-url="https://github.com/fastapi/fastapi">fastapi/fastapi</button>
+    <button class="pill" data-url="https://github.com/httpx/httpx">httpx/httpx</button>
+  </div>
+
+  <div id="error-banner" role="alert"></div>
+  <div id="spinner"><div class="spinner"></div>Analyzing repository…</div>
+
+  <main id="results" class="hidden">
+    <section class="card" id="repo-card">
+      <div class="repo-name"><a id="repo-name-link" href="#" target="_blank" rel="noopener"></a></div>
+      <p class="repo-desc" id="repo-desc"></p>
+      <div class="stats" id="repo-stats"></div>
+    </section>
+
+    <section class="card" id="commits-card">
+      <h2>Commit Activity</h2>
+      <div class="metric-grid" id="commit-metrics"></div>
+      <div class="chart" id="commit-chart"></div>
+      <h2>Recent Commits</h2>
+      <ul class="commit-list" id="commit-list"></ul>
+    </section>
+
+    <section class="card" id="contributors-card">
+      <h2>Top Contributors</h2>
+      <div class="contributors" id="contributors-list"></div>
+    </section>
+  </main>
+
+  <footer id="rate-limit" class="hidden"></footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const form = $("search-form"), input = $("repo-url"), btn = $("analyze-btn");
+const banner = $("error-banner"), spinner = $("spinner"), results = $("results");
+const footer = $("rate-limit");
+
+// Theme toggle: overrides prefers-color-scheme via data-theme on <html>.
+$("theme-toggle").addEventListener("click", () => {
+  const cur = document.documentElement.dataset.theme;
+  const dark = cur ? cur === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = dark ? "light" : "dark";
+});
+
+document.querySelectorAll(".pill").forEach((p) =>
+  p.addEventListener("click", () => { input.value = p.dataset.url; form.requestSubmit(); })
+);
+
+function showError(msg) {
+  banner.textContent = msg;
+  banner.style.display = "block";
+}
+function hideError() { banner.style.display = "none"; }
+
+function fmtNum(n) { return n == null ? "—" : Number(n).toLocaleString(); }
+function fmtDate(iso) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+function fmtDateTime(iso) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function stat(num, lbl) {
+  return `<div class="stat"><span class="num">${num}</span><span class="lbl">${lbl}</span></div>`;
+}
+
+function render(data) {
+  const { repo, commits, recent_commits, contributors, rate_limit_remaining } = data;
+
+  // --- Repository metadata ---
+  $("repo-name-link").textContent = repo.full_name || "";
+  $("repo-name-link").href = repo.url || "#";
+  $("repo-desc").textContent = repo.description || "No description provided.";
+  $("repo-stats").innerHTML =
+    stat(fmtNum(repo.stars), "Stars") +
+    stat(fmtNum(repo.forks), "Forks") +
+    stat(fmtNum(repo.open_issues), "Open Issues") +
+    stat(repo.language || "—", "Language") +
+    stat(fmtDate(repo.updated_at), "Last Updated");
+
+  // --- Commit metrics ---
+  $("commit-metrics").innerHTML =
+    `<div class="metric"><span class="num">${commits.commits_per_day}</span><span class="lbl">Commits / day</span></div>` +
+    `<div class="metric"><span class="num">${commits.commits_last_7_days}</span><span class="lbl">Last 7 days</span></div>` +
+    `<div class="metric"><span class="num">${commits.total_fetched}</span><span class="lbl">Commits fetched</span></div>` +
+    `<div class="metric"><span class="num">${commits.most_active_author || "—"}</span><span class="lbl">Top author</span></div>` +
+    `<div class="metric"><span class="num">${fmtDate(commits.most_recent_commit)}</span><span class="lbl">Latest commit</span></div>`;
+
+  // --- Daily commit bar chart (last 14 days present in daily_counts) ---
+  const days = Object.entries(commits.daily_counts || {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-14);
+  const max = Math.max(...days.map(([, c]) => c), 1);
+  $("commit-chart").innerHTML = days.length
+    ? days.map(([date, count]) => {
+        const h = Math.max(2, Math.round((count / max) * 100));
+        const label = date.slice(5); // MM-DD
+        return `<div class="bar-wrap" title="${date}: ${count} commit(s)"><div class="bar" style="height:${h}%"></div><div class="day">${label}</div></div>`;
+      }).join("")
+    : `<p style="color:var(--muted)">No commit date data available.</p>`;
+
+  // --- Recent commits list ---
+  $("commit-list").innerHTML = (recent_commits || []).map((c) =>
+    `<li><span class="commit-sha">${c.sha}</span>` +
+    `<span class="commit-msg" title="${c.message}">${c.message}</span>` +
+    `<span class="commit-meta">${c.author || "unknown"} · ${fmtDateTime(c.date)}</span></li>`
+  ).join("") || `<li><span class="commit-msg">No commits found.</span></li>`;
+
+  // --- Contributors ---
+  $("contributors-list").innerHTML = (contributors || []).map((c) =>
+    `<div class="contributor">` +
+    `<img src="${c.avatar_url}" alt="${c.username}" loading="lazy">` +
+    `<div class="who"><a class="username" href="https://github.com/${c.username}" target="_blank" rel="noopener">${c.username}</a>` +
+    `<div class="count">${fmtNum(c.contributions)} contributions</div></div></div>`
+  ).join("") || `<p style="color:var(--muted)">No contributor data.</p>`;
+
+  // --- Footer: rate limit ---
+  footer.textContent = rate_limit_remaining != null
+    ? `GitHub API rate limit remaining: ${rate_limit_remaining} requests`
+    : "";
+  footer.classList.remove("hidden");
+
+  results.classList.remove("hidden");
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = input.value.trim();
+  if (!url) return;
+
+  hideError();
+  results.classList.add("hidden");
+  footer.classList.add("hidden");
+  spinner.style.display = "block";
+  btn.disabled = true;
+
+  try {
+    const resp = await fetch(`/api/analyze?url=${encodeURIComponent(url)}`);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      // FastAPI errors look like {"detail": "..."}; detail may be a string or array.
+      const detail = data.detail;
+      const msg = Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail;
+      showError(msg || `Request failed (HTTP ${resp.status})`);
+      return;
+    }
+    render(data);
+  } catch (err) {
+    showError("Network error — could not reach the analyzer backend.");
+  } finally {
+    spinner.style.display = "none";
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
