@@ -9,6 +9,7 @@ Endpoints:
 import asyncio
 import os
 import re
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -19,6 +20,8 @@ app = FastAPI(title="GitHub Repo Analyzer")
 
 GITHUB_API = "https://api.github.com"
 TIMEOUT = 10.0
+CACHE_TTL = 300  # seconds
+cache: dict[str, tuple[float, dict]] = {}
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 
 # Matches github.com/owner/repo, tolerating scheme, www, trailing slashes,
@@ -135,6 +138,11 @@ def index():
 @app.get("/api/analyze")
 async def analyze(url: str = Query(..., description="GitHub repository URL")):
     owner, repo = parse_github_url(url)
+    key = f"{owner}/{repo}".lower()
+    hit = cache.get(key)
+    if hit and time.time() - hit[0] < CACHE_TTL:
+        return {**hit[1], "cached": True}
+
     base = f"{GITHUB_API}/repos/{owner}/{repo}"
 
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
@@ -150,7 +158,8 @@ async def analyze(url: str = Query(..., description="GitHub repository URL")):
     contributors, _ = results[1]
     commits, _ = results[2]
 
-    return {
+    payload = {
+        "cached": False,
         "repo": {
             "full_name": repo_data.get("full_name"),
             "description": repo_data.get("description"),
@@ -179,3 +188,5 @@ async def analyze(url: str = Query(..., description="GitHub repository URL")):
         ],
         "rate_limit_remaining": remaining,
     }
+    cache[key] = (time.time(), payload)
+    return payload

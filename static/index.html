@@ -86,9 +86,20 @@
     border-radius: 10px; padding: 20px; margin-bottom: 20px;
   }
   .card h2 { margin: 0 0 14px; font-size: 1.1rem; }
-  .repo-name { font-size: 1.3rem; font-weight: 700; }
+  .repo-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .repo-name { font-size: 1.3rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
   .repo-name a { color: var(--accent); text-decoration: none; }
   .repo-name a:hover { text-decoration: underline; }
+  .cached-badge {
+    font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+    background: var(--accent-soft); color: var(--accent);
+    border: 1px solid var(--accent); border-radius: 999px; padding: 2px 8px;
+  }
+  .copy-btn {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 12px; font-size: 0.8rem; cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
   .repo-desc { color: var(--muted); margin: 6px 0 14px; }
   .stats { display: flex; gap: 16px; flex-wrap: wrap; }
   .stat { text-align: center; }
@@ -150,7 +161,10 @@
 
   <main id="results" class="hidden">
     <section class="card" id="repo-card">
-      <div class="repo-name"><a id="repo-name-link" href="#" target="_blank" rel="noopener"></a></div>
+      <div class="repo-header">
+        <div class="repo-name"><a id="repo-name-link" href="#" target="_blank" rel="noopener"></a><span id="cached-badge" class="cached-badge hidden">Cached</span></div>
+        <button class="copy-btn" id="copy-md-btn" type="button">Copy Markdown Summary</button>
+      </div>
       <p class="repo-desc" id="repo-desc"></p>
       <div class="stats" id="repo-stats"></div>
     </section>
@@ -209,12 +223,16 @@ function stat(num, lbl) {
   return `<div class="stat"><span class="num">${num}</span><span class="lbl">${lbl}</span></div>`;
 }
 
+let lastData = null;
+
 function render(data) {
-  const { repo, commits, recent_commits, contributors, rate_limit_remaining } = data;
+  lastData = data;
+  const { repo, commits, recent_commits, contributors, rate_limit_remaining, cached } = data;
 
   // --- Repository metadata ---
   $("repo-name-link").textContent = repo.full_name || "";
   $("repo-name-link").href = repo.url || "#";
+  $("cached-badge").classList.toggle("hidden", !cached);
   $("repo-desc").textContent = repo.description || "No description provided.";
   $("repo-stats").innerHTML =
     stat(fmtNum(repo.stars), "Stars") +
@@ -267,6 +285,28 @@ function render(data) {
 
   results.classList.remove("hidden");
 }
+
+// Copy a Markdown summary of the current analysis to the clipboard.
+$("copy-md-btn").addEventListener("click", async () => {
+  if (!lastData) return;
+  const { repo, commits, contributors } = lastData;
+  const md = [
+    `## ${repo.full_name}`,
+    `- **URL:** ${repo.url}`,
+    `- **Stars:** ${fmtNum(repo.stars)} | **Forks:** ${fmtNum(repo.forks)} | **Language:** ${repo.language || "—"}`,
+    `- **Activity:** ${commits.commits_per_day} commits/day · ${commits.commits_last_7_days} in last 7 days`,
+    `- **Top contributor:** ${contributors?.[0]?.username || "—"}`,
+  ].join("\n");
+  try {
+    await navigator.clipboard.writeText(md);
+    const btn = $("copy-md-btn");
+    const orig = btn.textContent;
+    btn.textContent = "Copied!";
+    setTimeout(() => (btn.textContent = orig), 1500);
+  } catch {
+    showError("Clipboard access denied — copy manually.");
+  }
+});
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
