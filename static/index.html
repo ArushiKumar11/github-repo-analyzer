@@ -43,8 +43,10 @@
   }
   .container { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
 
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
   h1 { font-size: 1.5rem; margin: 0; }
+  .subtitle { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; max-width: 46ch; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .theme-btn {
     background: var(--card); color: var(--text); border: 1px solid var(--border);
     border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85rem;
@@ -120,15 +122,17 @@
   .metric .num { font-size: 1.4rem; font-weight: 700; display: block; }
   .metric .lbl { font-size: 0.75rem; color: var(--muted); }
 
-  .chart { display: flex; align-items: flex-end; gap: 4px; height: 120px; margin: 12px 0 24px; }
-  .chart .bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
-  .chart .bar { width: 100%; max-width: 28px; background: var(--bar); border-radius: 3px 3px 0 0; min-height: 2px; }
-  .chart .day { font-size: 0.6rem; color: var(--muted); margin-top: 4px; transform: rotate(-45deg); transform-origin: top left; white-space: nowrap; }
+  .chart { display: flex; align-items: flex-end; gap: 4px; height: 120px; margin: 12px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .chart .bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; min-width: 0; }
+  .chart .bar { width: 100%; max-width: 28px; background: var(--bar); border-radius: 3px 3px 0 0; }
+  .chart .day { font-size: 0.6rem; color: var(--muted); margin-top: 4px; white-space: nowrap; }
 
   .commit-list { list-style: none; margin: 0; padding: 0; }
   .commit-list li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); align-items: baseline; }
   .commit-list li:last-child { border-bottom: none; }
   .commit-sha { font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--muted); min-width: 52px; }
+  a.commit-sha { color: var(--accent); text-decoration: none; }
+  a.commit-sha:hover { text-decoration: underline; }
   .commit-msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .commit-meta { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
 
@@ -145,25 +149,36 @@
 
   footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; text-align: center; }
   .note { color: var(--muted); font-size: 0.8rem; margin: 4px 0 16px; }
+  .insights { margin: 0; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }
+  .insights li { margin: 4px 0; }
+  .md-fallback {
+    width: 100%; margin-top: 10px; padding: 10px; font-family: ui-monospace, monospace;
+    font-size: 0.8rem; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; resize: vertical;
+  }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <div class="container">
   <header>
-    <h1>GitHub Repo Analyzer</h1>
+    <div>
+      <h1>GitHub Repo Analyzer</h1>
+      <p class="subtitle">Explore repository activity, contributors, and development trends for any public GitHub repository.</p>
+    </div>
     <button class="theme-btn" id="theme-toggle" title="Toggle theme">◐ Theme</button>
   </header>
 
   <form class="search-bar" id="search-form">
+    <label class="sr-only" for="repo-url">GitHub repository URL</label>
     <input id="repo-url" type="text" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false">
     <button id="analyze-btn" type="submit">Analyze</button>
   </form>
   <div class="samples">
-    <span>Try:</span>
+    <span>Try an example:</span>
     <button class="pill" data-url="https://github.com/psf/requests">psf/requests</button>
     <button class="pill" data-url="https://github.com/fastapi/fastapi">fastapi/fastapi</button>
-    <button class="pill" data-url="https://github.com/httpx/httpx">httpx/httpx</button>
+    <button class="pill" data-url="https://github.com/encode/httpx">encode/httpx</button>
   </div>
 
   <div id="error-banner" role="alert"></div>
@@ -178,13 +193,19 @@
       </div>
       <p class="repo-desc" id="repo-desc"></p>
       <div class="stats" id="repo-stats"></div>
+      <textarea id="md-fallback" class="md-fallback hidden" readonly rows="8" aria-label="Markdown summary — copy manually"></textarea>
+    </section>
+
+    <section class="card hidden" id="insights-card">
+      <h2>Repository Insights</h2>
+      <ul class="insights" id="insights-list"></ul>
     </section>
 
     <section class="card" id="commits-card">
       <h2>Commit Activity</h2>
       <div class="metric-grid" id="commit-metrics"></div>
       <div class="chart" id="commit-chart"></div>
-      <p class="note" id="chart-note">Daily commit counts — 14-day window ending at the most recent commit.</p>
+      <p class="note" id="chart-note">Daily commit counts from the fetched sample — 14-day window ending at the most recent commit.</p>
       <h2>Recent Commits</h2>
       <ul class="commit-list" id="commit-list"></ul>
     </section>
@@ -247,6 +268,29 @@ function metric(num, lbl, tip) {
 
 let lastData = null;
 
+// Deterministic, sample-scoped observations — no external AI, no health judgments.
+function buildInsights({ commits, contributors }) {
+  const out = [];
+  if (commits && commits.most_recent_commit) {
+    const days = Math.max(0, Math.floor((Date.now() - new Date(commits.most_recent_commit)) / 86400000));
+    out.push(`Latest sampled commit was ${days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}`);
+  }
+  if (commits && commits.sample_size > 0) {
+    const n = commits.commits_last_7_days;
+    out.push(commits.last_7_days_capped
+      ? `At least ${n} commits in the last 7 days (sample limit reached)`
+      : `${n} commit${n === 1 ? "" : "s"} in the last 7 days within the fetched sample`);
+  }
+  if (contributors && contributors.length) {
+    const total = contributors.reduce((s, c) => s + (c.contributions || 0), 0);
+    const top = contributors[0];
+    if (total > 0) {
+      out.push(`${top.username} accounts for ${Math.round((top.contributions / total) * 100)}% of contributions among the top ${contributors.length} displayed contributors`);
+    }
+  }
+  return out;
+}
+
 function render(data) {
   lastData = data;
   const { repo, commits, recent_commits, contributors, warnings, data_as_of, rate_limit_remaining, cached } = data;
@@ -271,6 +315,11 @@ function render(data) {
     stat(fmtNum(repo.open_issues), "Open Issues & PRs", "GitHub counts pull requests as open issues") +
     stat(repo.language || "—", "Language") +
     stat(fmtDate(repo.updated_at), "Last Updated");
+
+  // --- Repository Insights (deterministic, sample-scoped) ---
+  const ins = buildInsights(data);
+  $("insights-card").classList.toggle("hidden", ins.length === 0);
+  $("insights-list").innerHTML = ins.map((t) => `<li>${esc(t)}</li>`).join("");
 
   // --- Commit activity (null = API call failed; empty sample = genuinely no commits) ---
   if (commits == null) {
@@ -299,7 +348,7 @@ function render(data) {
     const max = Math.max(...days.map(([, c]) => c), 1);
     $("commit-chart").innerHTML = days.length && commits.sample_size
       ? days.map(([date, count]) => {
-          const h = Math.max(2, Math.round((count / max) * 100));
+          const h = count ? Math.max(3, Math.round((count / max) * 100)) : 0;
           const label = date.slice(5); // MM-DD
           return `<div class="bar-wrap" title="${esc(date)}: ${count} commit(s)"><div class="bar" style="height:${h}%"></div><div class="day">${esc(label)}</div></div>`;
         }).join("")
@@ -309,11 +358,14 @@ function render(data) {
     // Recent commits list
     const commitItems = recent_commits || [];
     $("commit-list").innerHTML = commitItems.length
-      ? commitItems.map((c) =>
-          `<li><span class="commit-sha">${esc(c.sha)}</span>` +
-          `<span class="commit-msg" title="${esc(c.message)}">${esc(c.message)}</span>` +
-          `<span class="commit-meta">${esc(c.author || "unknown")} · ${esc(fmtDateTime(c.date))}</span></li>`
-        ).join("")
+      ? commitItems.map((c) => {
+          const sha = c.sha
+            ? `<a class="commit-sha" href="https://github.com/${esc(repo.full_name)}/commit/${esc(c.sha)}" target="_blank" rel="noopener">${esc(c.sha)}</a>`
+            : `<span class="commit-sha">${esc(c.sha)}</span>`;
+          return `<li>${sha}` +
+            `<span class="commit-msg" title="${esc(c.message)}">${esc(c.message)}</span>` +
+            `<span class="commit-meta">${esc(c.author || "unknown")} · ${esc(fmtDateTime(c.date))}</span></li>`;
+        }).join("")
       : `<li><span class="commit-msg">${commits.sample_size === 0
           ? "No commits yet — this repository has no commits."
           : "No commits found."}</span></li>`;
@@ -365,15 +417,40 @@ $("copy-md-btn").addEventListener("click", async () => {
   }
   md.push(`- **Top contributor:** ${contributors == null ? "unavailable" : contributors[0]?.username || "—"}`);
   if (data_as_of) md.push(`- **Data fetched:** ${data_as_of}`);
+  const ins = buildInsights(lastData);
+  if (ins.length) md.push(`- **Insights:** ${ins.join(" · ")}`);
   const text = md.join("\n");
+  let copied = false;
   try {
     await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch {
+    // Fallback for contexts where the async Clipboard API is denied.
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    copied = document.execCommand("copy");
+    ta.remove();
+  }
+  if (!copied) {
+    // Last resort: show the Markdown in a selectable textarea for manual copy.
+    const fb = $("md-fallback");
+    fb.value = text;
+    fb.classList.remove("hidden");
+    fb.focus();
+    fb.select();
+    showError("Clipboard blocked — the Markdown summary is shown below; copy it manually.");
+    return;
+  }
+  $("md-fallback").classList.add("hidden");
+  {
     const btn = $("copy-md-btn");
     const orig = btn.textContent;
     btn.textContent = "Copied!";
     setTimeout(() => (btn.textContent = orig), 1500);
-  } catch {
-    showError("Clipboard access denied — copy manually.");
   }
 });
 
@@ -384,6 +461,7 @@ form.addEventListener("submit", async (e) => {
 
   hideError();
   warnBox.style.display = "none";
+  $("md-fallback").classList.add("hidden");
   results.classList.add("hidden");
   footer.classList.add("hidden");
   spinner.style.display = "block";

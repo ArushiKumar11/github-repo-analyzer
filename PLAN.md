@@ -1,5 +1,10 @@
 # GitHub Repo Analyzer — Plan
 
+> **Status:** Implemented. This document describes the original plan; the shipped
+> app additionally includes commit-activity metrics, a TTL cache, partial-failure
+> warnings, deterministic repository insights, Markdown export, and automated tests.
+> See README.md for the current feature set.
+
 A minimal, read-only web app that analyzes a public GitHub repository and displays metadata, contributors, and commit activity.
 
 ## Tech Stack
