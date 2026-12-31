@@ -9,6 +9,7 @@
     --bg: #f6f8fa; --card: #ffffff; --text: #1f2328; --muted: #656d76;
     --border: #d0d7de; --accent: #0969da; --accent-soft: #ddf4ff;
     --danger-bg: #ffebe9; --danger-border: #ff8182; --danger-text: #a40e26;
+    --warn-bg: #fff8c5; --warn-border: #e3b341; --warn-text: #7a5c00;
     --bar: #0969da;
   }
   @media (prefers-color-scheme: dark) {
@@ -16,6 +17,7 @@
       --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #8b949e;
       --border: #30363d; --accent: #58a6ff; --accent-soft: #121d2f;
       --danger-bg: #3d1113; --danger-border: #f85149; --danger-text: #ffa198;
+      --warn-bg: #332a12; --warn-border: #8a6d1f; --warn-text: #f0d98c;
       --bar: #58a6ff;
     }
   }
@@ -23,12 +25,14 @@
     --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #8b949e;
     --border: #30363d; --accent: #58a6ff; --accent-soft: #121d2f;
     --danger-bg: #3d1113; --danger-border: #f85149; --danger-text: #ffa198;
+    --warn-bg: #332a12; --warn-border: #8a6d1f; --warn-text: #f0d98c;
     --bar: #58a6ff;
   }
   :root[data-theme="light"] {
     --bg: #f6f8fa; --card: #ffffff; --text: #1f2328; --muted: #656d76;
     --border: #d0d7de; --accent: #0969da; --accent-soft: #ddf4ff;
     --danger-bg: #ffebe9; --danger-border: #ff8182; --danger-text: #a40e26;
+    --warn-bg: #fff8c5; --warn-border: #e3b341; --warn-text: #7a5c00;
     --bar: #0969da;
   }
 
@@ -71,6 +75,11 @@
     display: none; background: var(--danger-bg); color: var(--danger-text);
     border: 1px solid var(--danger-border); border-radius: 8px;
     padding: 12px 16px; margin-bottom: 16px;
+  }
+  #warn-banner {
+    display: none; background: var(--warn-bg); color: var(--warn-text);
+    border: 1px solid var(--warn-border); border-radius: 8px;
+    padding: 12px 16px; margin-bottom: 16px; font-size: 0.9rem;
   }
 
   #spinner { display: none; text-align: center; padding: 48px 0; color: var(--muted); }
@@ -135,6 +144,7 @@
   .contributor .count { font-size: 0.8rem; color: var(--muted); }
 
   footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; text-align: center; }
+  .note { color: var(--muted); font-size: 0.8rem; margin: 4px 0 16px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -157,6 +167,7 @@
   </div>
 
   <div id="error-banner" role="alert"></div>
+  <div id="warn-banner" role="status"></div>
   <div id="spinner"><div class="spinner"></div>Analyzing repository…</div>
 
   <main id="results" class="hidden">
@@ -173,6 +184,7 @@
       <h2>Commit Activity</h2>
       <div class="metric-grid" id="commit-metrics"></div>
       <div class="chart" id="commit-chart"></div>
+      <p class="note" id="chart-note">Daily commit counts — 14-day window ending at the most recent commit.</p>
       <h2>Recent Commits</h2>
       <ul class="commit-list" id="commit-list"></ul>
     </section>
@@ -189,7 +201,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const form = $("search-form"), input = $("repo-url"), btn = $("analyze-btn");
-const banner = $("error-banner"), spinner = $("spinner"), results = $("results");
+const banner = $("error-banner"), warnBox = $("warn-banner"), spinner = $("spinner"), results = $("results");
 const footer = $("rate-limit");
 
 // Theme toggle: overrides prefers-color-scheme via data-theme on <html>.
@@ -219,69 +231,118 @@ function fmtDateTime(iso) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-function stat(num, lbl) {
-  return `<div class="stat"><span class="num">${num}</span><span class="lbl">${lbl}</span></div>`;
+// Escape external data before interpolating into HTML.
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// GitHub usernames are [a-zA-Z0-9-]; anything else isn't a safe profile link.
+const isGhUser = (u) => typeof u === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(u);
+const isHttps = (u) => typeof u === "string" && u.startsWith("https://");
+
+function stat(num, lbl, tip) {
+  return `<div class="stat"${tip ? ` title="${esc(tip)}"` : ""}><span class="num">${esc(num)}</span><span class="lbl">${esc(lbl)}</span></div>`;
+}
+function metric(num, lbl, tip) {
+  return `<div class="metric"${tip ? ` title="${esc(tip)}"` : ""}><span class="num">${esc(num)}</span><span class="lbl">${esc(lbl)}</span></div>`;
 }
 
 let lastData = null;
 
 function render(data) {
   lastData = data;
-  const { repo, commits, recent_commits, contributors, rate_limit_remaining, cached } = data;
+  const { repo, commits, recent_commits, contributors, warnings, data_as_of, rate_limit_remaining, cached } = data;
+
+  // --- Warnings (partial API failures) ---
+  if (warnings && warnings.length) {
+    warnBox.textContent = warnings.join(" ");
+    warnBox.style.display = "block";
+  } else {
+    warnBox.style.display = "none";
+  }
 
   // --- Repository metadata ---
   $("repo-name-link").textContent = repo.full_name || "";
-  $("repo-name-link").href = repo.url || "#";
+  $("repo-name-link").href = isHttps(repo.url) && repo.url.startsWith("https://github.com/") ? repo.url : "#";
   $("cached-badge").classList.toggle("hidden", !cached);
+  $("cached-badge").title = data_as_of ? `Data fetched ${fmtDateTime(data_as_of)}` : "";
   $("repo-desc").textContent = repo.description || "No description provided.";
   $("repo-stats").innerHTML =
     stat(fmtNum(repo.stars), "Stars") +
     stat(fmtNum(repo.forks), "Forks") +
-    stat(fmtNum(repo.open_issues), "Open Issues") +
+    stat(fmtNum(repo.open_issues), "Open Issues & PRs", "GitHub counts pull requests as open issues") +
     stat(repo.language || "—", "Language") +
     stat(fmtDate(repo.updated_at), "Last Updated");
 
-  // --- Commit metrics ---
-  $("commit-metrics").innerHTML =
-    `<div class="metric"><span class="num">${commits.commits_per_day}</span><span class="lbl">Commits / day</span></div>` +
-    `<div class="metric"><span class="num">${commits.commits_last_7_days}</span><span class="lbl">Last 7 days</span></div>` +
-    `<div class="metric"><span class="num">${commits.total_fetched}</span><span class="lbl">Commits fetched</span></div>` +
-    `<div class="metric"><span class="num">${commits.most_active_author || "—"}</span><span class="lbl">Top author</span></div>` +
-    `<div class="metric"><span class="num">${fmtDate(commits.most_recent_commit)}</span><span class="lbl">Latest commit</span></div>`;
+  // --- Commit activity (null = API call failed; empty sample = genuinely no commits) ---
+  if (commits == null) {
+    $("commit-metrics").innerHTML = "";
+    $("commit-chart").innerHTML = "";
+    $("chart-note").classList.add("hidden");
+    $("commit-list").innerHTML = `<li><span class="commit-msg">Commit activity unavailable — the GitHub API request failed.</span></li>`;
+  } else {
+    const capped = commits.last_7_days_capped ? "+" : "";
+    const scopeTip = commits.span_days
+      ? `Based on the ${commits.sample_size} most recent commits, spanning ${fmtDate(commits.window_start)} → ${fmtDate(commits.window_end)}`
+      : "No commits in the fetched sample";
+    $("commit-metrics").innerHTML =
+      metric(commits.commits_per_day, "Commits/day (sample)", `Average over the ${commits.span_days}-day window covered by the fetched sample — not a repo-wide total`) +
+      metric(`${commits.commits_last_7_days}${capped}`, "Last 7 days", commits.last_7_days_capped
+        ? "Lower bound — the fetched sample doesn't reach back 7 days, so the real count is higher"
+        : "Commits within the last 7 days in the fetched sample") +
+      metric(commits.sample_size, "Commits sampled", "Up to 30 most recent commits fetched — not a repository-wide total") +
+      metric(commits.most_active_author || "—", "Top author (sample)", scopeTip) +
+      metric(fmtDate(commits.most_recent_commit), "Latest commit", scopeTip);
 
-  // --- Daily commit bar chart (last 14 days present in daily_counts) ---
-  const days = Object.entries(commits.daily_counts || {})
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(-14);
-  const max = Math.max(...days.map(([, c]) => c), 1);
-  $("commit-chart").innerHTML = days.length
-    ? days.map(([date, count]) => {
-        const h = Math.max(2, Math.round((count / max) * 100));
-        const label = date.slice(5); // MM-DD
-        return `<div class="bar-wrap" title="${date}: ${count} commit(s)"><div class="bar" style="height:${h}%"></div><div class="day">${label}</div></div>`;
-      }).join("")
-    : `<p style="color:var(--muted)">No commit date data available.</p>`;
+    // Daily commit bar chart — server sends a zero-filled 14-day window.
+    const days = Object.entries(commits.daily_counts || {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-14);
+    const max = Math.max(...days.map(([, c]) => c), 1);
+    $("commit-chart").innerHTML = days.length && commits.sample_size
+      ? days.map(([date, count]) => {
+          const h = Math.max(2, Math.round((count / max) * 100));
+          const label = date.slice(5); // MM-DD
+          return `<div class="bar-wrap" title="${esc(date)}: ${count} commit(s)"><div class="bar" style="height:${h}%"></div><div class="day">${esc(label)}</div></div>`;
+        }).join("")
+      : `<p class="note">No commit date data available.</p>`;
+    $("chart-note").classList.remove("hidden");
 
-  // --- Recent commits list ---
-  $("commit-list").innerHTML = (recent_commits || []).map((c) =>
-    `<li><span class="commit-sha">${c.sha}</span>` +
-    `<span class="commit-msg" title="${c.message}">${c.message}</span>` +
-    `<span class="commit-meta">${c.author || "unknown"} · ${fmtDateTime(c.date)}</span></li>`
-  ).join("") || `<li><span class="commit-msg">No commits found.</span></li>`;
+    // Recent commits list
+    const commitItems = recent_commits || [];
+    $("commit-list").innerHTML = commitItems.length
+      ? commitItems.map((c) =>
+          `<li><span class="commit-sha">${esc(c.sha)}</span>` +
+          `<span class="commit-msg" title="${esc(c.message)}">${esc(c.message)}</span>` +
+          `<span class="commit-meta">${esc(c.author || "unknown")} · ${esc(fmtDateTime(c.date))}</span></li>`
+        ).join("")
+      : `<li><span class="commit-msg">${commits.sample_size === 0
+          ? "No commits yet — this repository has no commits."
+          : "No commits found."}</span></li>`;
+  }
 
-  // --- Contributors ---
-  $("contributors-list").innerHTML = (contributors || []).map((c) =>
-    `<div class="contributor">` +
-    `<img src="${c.avatar_url}" alt="${c.username}" loading="lazy">` +
-    `<div class="who"><a class="username" href="https://github.com/${c.username}" target="_blank" rel="noopener">${c.username}</a>` +
-    `<div class="count">${fmtNum(c.contributions)} contributions</div></div></div>`
-  ).join("") || `<p style="color:var(--muted)">No contributor data.</p>`;
+  // --- Contributors (null = API call failed; empty list = genuinely none) ---
+  if (contributors == null) {
+    $("contributors-list").innerHTML = `<p class="note">Contributor data unavailable — the GitHub API request failed.</p>`;
+  } else {
+    $("contributors-list").innerHTML = contributors.map((c) => {
+    const img = isHttps(c.avatar_url)
+      ? `<img src="${esc(c.avatar_url)}" alt="${esc(c.username || "")}" loading="lazy">`
+      : "";
+    const name = isGhUser(c.username)
+      ? `<a class="username" href="https://github.com/${esc(c.username)}" target="_blank" rel="noopener">${esc(c.username)}</a>`
+      : `<span class="username">${esc(c.username || "unknown")}</span>`;
+      return `<div class="contributor">${img}` +
+        `<div class="who">${name}<div class="count">${fmtNum(c.contributions)} contributions</div></div></div>`;
+    }).join("") || `<p class="note">No contributor data.</p>`;
+  }
 
-  // --- Footer: rate limit ---
-  footer.textContent = rate_limit_remaining != null
-    ? `GitHub API rate limit remaining: ${rate_limit_remaining} requests`
-    : "";
-  footer.classList.remove("hidden");
+  // --- Footer: cache status or fresh rate-limit info (never stale quota) ---
+  const foot = cached
+    ? `Cached result — data fetched ${fmtDateTime(data_as_of)}`
+    : rate_limit_remaining != null
+      ? `GitHub API rate limit remaining: ${rate_limit_remaining} requests`
+      : "";
+  footer.textContent = foot;
+  footer.classList.toggle("hidden", !foot);
 
   results.classList.remove("hidden");
 }
@@ -289,16 +350,24 @@ function render(data) {
 // Copy a Markdown summary of the current analysis to the clipboard.
 $("copy-md-btn").addEventListener("click", async () => {
   if (!lastData) return;
-  const { repo, commits, contributors } = lastData;
+  const { repo, commits, contributors, warnings, data_as_of } = lastData;
   const md = [
     `## ${repo.full_name}`,
     `- **URL:** ${repo.url}`,
     `- **Stars:** ${fmtNum(repo.stars)} | **Forks:** ${fmtNum(repo.forks)} | **Language:** ${repo.language || "—"}`,
-    `- **Activity:** ${commits.commits_per_day} commits/day · ${commits.commits_last_7_days} in last 7 days`,
-    `- **Top contributor:** ${contributors?.[0]?.username || "—"}`,
-  ].join("\n");
+  ];
+  if (warnings && warnings.length) md.push(`- **Warnings:** ${warnings.join(" ")}`);
+  if (commits) {
+    md.push(`- **Activity:** ${commits.commits_per_day} commits/day avg over ${commits.span_days}-day window ` +
+      `(sample of ${commits.sample_size} commits) · ${commits.commits_last_7_days}${commits.last_7_days_capped ? "+" : ""} commits in last 7 days`);
+  } else {
+    md.push("- **Activity:** unavailable");
+  }
+  md.push(`- **Top contributor:** ${contributors == null ? "unavailable" : contributors[0]?.username || "—"}`);
+  if (data_as_of) md.push(`- **Data fetched:** ${data_as_of}`);
+  const text = md.join("\n");
   try {
-    await navigator.clipboard.writeText(md);
+    await navigator.clipboard.writeText(text);
     const btn = $("copy-md-btn");
     const orig = btn.textContent;
     btn.textContent = "Copied!";
@@ -314,6 +383,7 @@ form.addEventListener("submit", async (e) => {
   if (!url) return;
 
   hideError();
+  warnBox.style.display = "none";
   results.classList.add("hidden");
   footer.classList.add("hidden");
   spinner.style.display = "block";
@@ -329,7 +399,15 @@ form.addEventListener("submit", async (e) => {
       showError(msg || `Request failed (HTTP ${resp.status})`);
       return;
     }
-    render(data);
+    if (!data.repo) {
+      showError("Unexpected response from the analyzer — please try again.");
+      return;
+    }
+    try {
+      render(data);
+    } catch {
+      showError("Failed to display results — unexpected data format.");
+    }
   } catch (err) {
     showError("Network error — could not reach the analyzer backend.");
   } finally {
