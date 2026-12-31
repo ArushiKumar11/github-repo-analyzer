@@ -2,6 +2,8 @@
 
 A minimal web app that analyzes any public GitHub repository: metadata, top contributors, commit activity, and deterministic repository insights — in a single dependency-light FastAPI service with a vanilla-JS frontend.
 
+Link : https://www.loom.com/share/072aac43f5234c2faf0bffb7acad355d 
+
 ## Problem
 
 Evaluating a repository quickly — is it active, who contributes, what does recent commit traffic look like — normally means opening several GitHub pages and mentally aggregating numbers. This tool fetches the GitHub REST API once and presents a consolidated, honest view, including explicit warnings when data is unavailable rather than silently showing zeros.
